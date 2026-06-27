@@ -1,0 +1,488 @@
+// Yadakino — Prisma schema
+// Phase 1: Marketplace — Store, Category, Product, Compatibility, Inventory
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ──────────────────────────────────────────────
+// ENUMS
+// ──────────────────────────────────────────────
+
+enum UserRole {
+  CUSTOMER
+  MECHANIC
+  VENDOR
+  COURIER
+  ADMIN
+}
+
+enum FuelType {
+  PETROL
+  DIESEL
+  HYBRID
+  ELECTRIC
+  LPG
+  CNG
+  OTHER
+}
+
+enum TransmissionType {
+  MANUAL
+  AUTOMATIC
+  CVT
+  DUAL_CLUTCH
+  OTHER
+}
+
+enum StoreStatus {
+  PENDING    // awaiting admin verification
+  ACTIVE
+  SUSPENDED
+}
+
+enum ProductStatus {
+  DRAFT
+  ACTIVE
+  ARCHIVED
+}
+
+// ──────────────────────────────────────────────
+// USERS & AUTH
+// ──────────────────────────────────────────────
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String
+  fullName     String
+  phone        String?
+  role         UserRole @default(CUSTOMER)
+  isActive     Boolean  @default(true)
+  isVerified   Boolean  @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  addresses Address[]
+  vehicles  Vehicle[]
+  store     Store?
+  cart      Cart?
+  orders    Order[]
+  mechanic  Mechanic?
+  bookingsAsCustomer MechanicBooking[] @relation("CustomerBookings")
+
+  @@index([role])
+  @@map("users")
+}
+
+model Address {
+  id         String  @id @default(uuid())
+  userId     String
+  label      String
+  line1      String
+  line2      String?
+  city       String
+  state      String?
+  country    String
+  postalCode String?
+  latitude   Float?
+  longitude  Float?
+  isDefault  Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("addresses")
+}
+
+// ──────────────────────────────────────────────
+// VEHICLE GARAGE
+// ──────────────────────────────────────────────
+
+model Vehicle {
+  id           String            @id @default(uuid())
+  userId       String
+  brand        String
+  model        String
+  year         Int
+  trim         String?
+  engine       String?
+  transmission TransmissionType?
+  fuelType     FuelType?
+  vin          String?
+  nickname     String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([brand, model, year])
+  @@map("vehicles")
+}
+
+// ──────────────────────────────────────────────
+// STORE (vendor shop)
+// ──────────────────────────────────────────────
+
+model Store {
+  id          String      @id @default(uuid())
+  ownerId     String      @unique
+  name        String
+  slug        String      @unique
+  description String?
+  logoUrl     String?
+  phone       String?
+  email       String?
+  address     String?
+  city        String?
+  latitude    Float?
+  longitude   Float?
+  status      StoreStatus @default(PENDING)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  owner    User      @relation(fields: [ownerId], references: [id])
+  products Product[]
+
+  @@index([status])
+  @@index([city])
+  @@map("stores")
+}
+
+// ──────────────────────────────────────────────
+// CATEGORY (hierarchical)
+// ──────────────────────────────────────────────
+
+model Category {
+  id       String  @id @default(uuid())
+  name     String
+  nameFa   String  // Persian name
+  slug     String  @unique
+  iconUrl  String?
+  parentId String?
+
+  parent   Category?  @relation("CategoryTree", fields: [parentId], references: [id])
+  children Category[] @relation("CategoryTree")
+  products Product[]
+
+  @@index([parentId])
+  @@map("categories")
+}
+
+// ──────────────────────────────────────────────
+// PRODUCT
+// ──────────────────────────────────────────────
+
+model Product {
+  id          String        @id @default(uuid())
+  storeId     String
+  categoryId  String
+  name        String
+  nameFa      String        // Persian name (primary display name)
+  slug        String        @unique
+  description String?
+  descFa      String?       // Persian description
+  brand       String?       // part brand, e.g. "Bosch", "Denso"
+  oemNumber   String?       // Original Equipment Manufacturer part number
+  sku         String?       @unique
+  price       Decimal       @db.Decimal(12, 2)
+  imageUrls   String[]      @default([])
+  warranty    String?       // e.g. "۶ ماه ضمانت"
+  weight      Float?        // kg
+  status      ProductStatus @default(DRAFT)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  store         Store                @relation(fields: [storeId], references: [id])
+  category      Category             @relation(fields: [categoryId], references: [id])
+  compatibility ProductCompatibility[]
+  inventory     Inventory?
+  cartItems     CartItem[]
+  orderItems    OrderItem[]
+
+  @@index([storeId])
+  @@index([categoryId])
+  @@index([status])
+  @@index([oemNumber])
+  @@index([brand])
+  @@map("products")
+}
+
+// ──────────────────────────────────────────────
+// PRODUCT COMPATIBILITY (Module 2 — vehicle matching)
+// ──────────────────────────────────────────────
+
+model ProductCompatibility {
+  id           String  @id @default(uuid())
+  productId    String
+  brand        String  // vehicle brand, e.g. "Toyota"
+  model        String  // vehicle model, e.g. "Corolla"
+  yearFrom     Int
+  yearTo       Int
+  engine       String? // e.g. "2.0L" — null means all engines
+  transmission TransmissionType?
+  fuelType     FuelType?
+  notes        String?
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId])
+  @@index([brand, model, yearFrom, yearTo])
+  @@map("product_compatibility")
+}
+
+// ──────────────────────────────────────────────
+// INVENTORY
+// ──────────────────────────────────────────────
+
+model Inventory {
+  id          String @id @default(uuid())
+  productId   String @unique
+  quantity    Int    @default(0)
+  reserved    Int    @default(0) // held by pending orders/reservations
+  reorderAt   Int    @default(5) // alert threshold
+
+  updatedAt DateTime @updatedAt
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  // available = quantity - reserved (computed in service layer)
+  @@map("inventory")
+}
+
+
+
+// ──────────────────────────────────────────────
+// PHASE 2 ENUMS
+// ──────────────────────────────────────────────
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+  REFUNDED
+}
+
+enum PaymentStatus {
+  UNPAID
+  PAID
+  REFUNDED
+  FAILED
+}
+
+// ──────────────────────────────────────────────
+// CART (server-side, per user)
+// ──────────────────────────────────────────────
+
+model Cart {
+  id        String     @id @default(uuid())
+  userId    String     @unique
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  user  User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items CartItem[]
+
+  @@map("carts")
+}
+
+model CartItem {
+  id        String  @id @default(uuid())
+  cartId    String
+  productId String
+  quantity  Int     @default(1)
+
+  cart    Cart    @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([cartId, productId])
+  @@index([cartId])
+  @@map("cart_items")
+}
+
+// ──────────────────────────────────────────────
+// ORDERS
+// ──────────────────────────────────────────────
+
+model Order {
+  id            String        @id @default(uuid())
+  userId        String
+  status        OrderStatus   @default(PENDING)
+  paymentStatus PaymentStatus @default(UNPAID)
+  totalAmount   Decimal       @db.Decimal(12, 2)
+  notes         String?
+
+  // Snapshot of shipping address at order time
+  shippingName    String
+  shippingPhone   String
+  shippingAddress String
+  shippingCity    String
+  shippingCountry String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user  User        @relation(fields: [userId], references: [id])
+  items OrderItem[]
+
+  @@index([userId])
+  @@index([status])
+  @@map("orders")
+}
+
+model OrderItem {
+  id        String  @id @default(uuid())
+  orderId   String
+  productId String
+  quantity  Int
+  unitPrice Decimal @db.Decimal(12, 2) // snapshot at time of order
+  storeId   String
+
+  order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id])
+
+  @@index([orderId])
+  @@index([storeId])
+  @@map("order_items")
+}
+
+// ──────────────────────────────────────────────
+// PHASE 3 — MECHANIC BOOKING
+// ──────────────────────────────────────────────
+
+enum BookingType {
+  WORKSHOP      // customer comes to the shop
+  MOBILE        // mechanic goes to customer
+  EMERGENCY     // roadside assistance
+}
+
+enum BookingStatus {
+  REQUESTED
+  ACCEPTED
+  SCHEDULED
+  MECHANIC_EN_ROUTE
+  IN_SERVICE
+  COMPLETED
+  CANCELLED
+}
+
+enum MechanicStatus {
+  PENDING   // awaiting admin verification
+  ACTIVE
+  SUSPENDED
+}
+
+model Mechanic {
+  id              String         @id @default(uuid())
+  userId          String         @unique
+  shopName        String?
+  bio             String?
+  phone           String
+  city            String
+  address         String?
+  latitude        Float?
+  longitude       Float?
+  serviceRadius   Int            @default(20) // km
+  status          MechanicStatus @default(PENDING)
+  yearsExperience Int            @default(0)
+  avatarUrl       String?
+
+  // Mobile / emergency support flags
+  offersMobile    Boolean @default(false)
+  offersEmergency Boolean @default(false)
+
+  // Supported car brands (stored as string array)
+  supportedBrands String[] @default([])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user     User              @relation(fields: [userId], references: [id])
+  services MechanicService[]
+  bookings MechanicBooking[]
+  slots    TimeSlot[]
+
+  @@index([city])
+  @@index([status])
+  @@map("mechanics")
+}
+
+model MechanicService {
+  id          String  @id @default(uuid())
+  mechanicId  String
+  nameFa      String  // e.g. "تعویض روغن"
+  name        String  // e.g. "Oil Change"
+  description String?
+  price       Decimal? @db.Decimal(12, 2) // null = price on request
+  durationMin Int     @default(60) // estimated minutes
+
+  mechanic Mechanic @relation(fields: [mechanicId], references: [id], onDelete: Cascade)
+
+  @@index([mechanicId])
+  @@map("mechanic_services")
+}
+
+model TimeSlot {
+  id         String   @id @default(uuid())
+  mechanicId String
+  date       DateTime @db.Date
+  startTime  String   // "09:00"
+  endTime    String   // "10:00"
+  isBooked   Boolean  @default(false)
+
+  mechanic Mechanic         @relation(fields: [mechanicId], references: [id], onDelete: Cascade)
+  booking  MechanicBooking?
+
+  @@index([mechanicId, date])
+  @@map("time_slots")
+}
+
+model MechanicBooking {
+  id         String        @id @default(uuid())
+  customerId String
+  mechanicId String
+  slotId     String?       @unique
+  type       BookingType
+  status     BookingStatus @default(REQUESTED)
+  vehicleId  String?
+
+  // What the customer needs
+  issueDesc  String
+  address    String?       // for mobile/emergency
+  latitude   Float?
+  longitude  Float?
+
+  // Pricing agreed at booking time (null = TBD after inspection)
+  agreedPrice Decimal? @db.Decimal(12, 2)
+  notes       String?
+
+  scheduledAt DateTime?
+  completedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  customer User     @relation("CustomerBookings", fields: [customerId], references: [id])
+  mechanic Mechanic @relation(fields: [mechanicId], references: [id])
+  slot     TimeSlot? @relation(fields: [slotId], references: [id])
+
+  @@index([customerId])
+  @@index([mechanicId])
+  @@index([status])
+  @@map("mechanic_bookings")
+}
