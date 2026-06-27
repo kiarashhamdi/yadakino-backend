@@ -44,20 +44,20 @@ export class OrdersService {
     // Validate stock for every item
     for (const item of cart.items) {
       const available =
-        (item.product.inventory?.quantity ?? 0) -
-        (item.product.inventory?.reserved ?? 0);
+        (item.product?.inventory?.quantity ?? 0) -
+        (item.product?.inventory?.reserved ?? 0);
       if (available < item.quantity) {
         throw new BadRequestException(
-          `موجودی کافی برای "${item.product.nameFa}" وجود ندارد (${available} عدد موجود)`,
+          `موجودی کافی برای "${item.product?.nameFa}" وجود ندارد (${available} عدد موجود)`,
         );
       }
     }
 
-    const totalAmount = cart.items.reduce(
-      (sum, item) =>
-        sum + parseFloat(item.product.price.toString()) * item.quantity,
-      0,
-    );
+    const totalAmount = cart.items.reduce((sum, item) => {
+      if (!item.product) return sum;
+
+      return sum + Number(item.product.price) * item.quantity;
+    }, 0);
 
     // Create order + items + reserve inventory — all in one transaction
     const order = await this.prisma.$transaction(async (tx) => {
@@ -75,8 +75,8 @@ export class OrdersService {
             create: cart.items.map((item) => ({
               productId: item.productId,
               quantity:  item.quantity,
-              unitPrice: item.product.price,
-              storeId:   item.product.storeId,
+              unitPrice: item.product?.price || 0,
+              storeId:   item.product?.storeId || "1",
             })),
           },
         },
@@ -86,7 +86,7 @@ export class OrdersService {
       // Reserve inventory for each item
       for (const item of cart.items) {
         await tx.inventory.update({
-          where: { productId: item.productId },
+          where: { productId: item.productId || undefined },
           data:  { reserved: { increment: item.quantity } },
         });
       }
@@ -132,7 +132,7 @@ export class OrdersService {
       // Release reserved inventory
       for (const item of order.items) {
         await tx.inventory.update({
-          where: { productId: item.productId },
+          where: { productId: item.productId || undefined },
           data:  { reserved: { decrement: item.quantity } },
         });
       }

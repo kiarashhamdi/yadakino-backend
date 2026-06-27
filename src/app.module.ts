@@ -15,6 +15,8 @@ import { VendorModule } from './vendor/vendor.module';
 import { MechanicsModule } from './mechanics/mechanics.module';
 import { BookingsModule } from './bookings/bookings.module';
 import { AdminModule } from './admin/admin.module';
+import { CarsModule } from './cars/cars.module';
+import { CatalogModule } from './catalog/catalog.module';
 
 @Module({
   imports: [
@@ -24,6 +26,7 @@ import { AdminModule } from './admin/admin.module';
     CartModule, OrdersModule, VendorModule,
     MechanicsModule, BookingsModule,
     AdminModule,
+    CarsModule, CatalogModule,
   ],
   controllers: [AppController],
   providers: [AppService],

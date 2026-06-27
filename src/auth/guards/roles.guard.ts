@@ -1,7 +1,7 @@
 import { Injectable, CanActivate, ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { UserRole } from '@prisma/client';
 import { ROLES_KEY } from '../decorators/roles.decorator';
-import { UserRole } from 'generated/prisma/client';
 
 // Combine with JwtAuthGuard: @UseGuards(JwtAuthGuard, RolesGuard)
 // RolesGuard relies on request.user being set, so it must run after JwtAuthGuard.

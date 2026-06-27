@@ -16,7 +16,7 @@ export class AdminService {
     ] = await Promise.all([
       this.prisma.user.count(),
       this.prisma.order.count(),
-      this.prisma.product.count({ where: { status: 'ACTIVE' } }),
+      this.prisma.catalogProduct.count({ where: { status: 'ACTIVE' } }),
       this.prisma.mechanic.count({ where: { status: 'ACTIVE' } }),
       this.prisma.store.count({ where: { status: 'ACTIVE' } }),
       this.prisma.mechanicBooking.count(),
@@ -26,10 +26,13 @@ export class AdminService {
       this.prisma.order.aggregate({ _sum: { totalAmount: true }, where: { paymentStatus: 'PAID' } }),
     ]);
 
+    const pendingCatalogProducts = await this.prisma.catalogProduct.count({ where: { status: 'DRAFT' } });
+
     return {
       totalUsers, totalOrders, totalProducts,
       totalMechanics, totalStores, totalBookings,
       pendingStores, pendingMechanics, pendingOrders,
+      pendingCatalogProducts,
       totalRevenue: revenueResult._sum.totalAmount ?? 0,
     };
   }
